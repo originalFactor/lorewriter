@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Lorewriter · 本地写作工作室</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#workspace">跳到工作区</a>
+  <div class="studio">
+    <header class="masthead">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">L<span>.</span></span><div><p class="eyebrow">LOCAL READING & WRITING STUDIO</p><h1>Lorewriter <span>本地写作工作室</span></h1></div></div>
+      <p class="masthead-note">从长篇里梳理世界，<br>在故事中继续写作。</p>
+    <nav class="workflow-nav" aria-label="工作流程">
+      <div class="page-links">
+        <a id="nav-extract" class="page-link" href="/extract" data-view="extract" aria-current="page"><span class="nav-number" aria-hidden="true">01</span>整理小说</a>
+        <a id="nav-library" class="page-link" href="/library" data-view="library"><span class="nav-number" aria-hidden="true">02</span>资料库</a>
+        <a id="nav-chat" class="page-link" href="/chat" data-view="chat"><span class="nav-number" aria-hidden="true">03</span>聊天室</a>
+      </div>
+      <span class="local-label"><span class="status-dot" aria-hidden="true"></span>本地工作区 · 模型请求发往所填接口</span>
+    </nav>
+    </header>
+    <div id="boot-error" class="notice error" role="alert" hidden></div>
+    <div class="studio-grid">
+      <aside id="settings-sidebar" class="sidebar" aria-label="整理设置">
+        <section id="connection-card" class="settings-card connection-card" aria-labelledby="connection-heading">
+          <div class="section-heading"><span class="eyebrow">CONNECTION</span><h2 id="connection-heading">模型与连接</h2></div>
+          <fieldset id="connection-fields" class="fields">
+            <legend class="sr-only">共享模型连接设置</legend>
+            <label for="model">模型名称</label><input id="model" type="text" placeholder="填写接口提供的模型名称" autocomplete="off" spellcheck="false">
+            <label for="base-url">API Base URL</label><input id="base-url" type="url" placeholder="https://api.example.com/v1" autocomplete="off" spellcheck="false">
+            <label for="api-key">API Key <span class="label-note">仅在本页内存中使用</span></label><input id="api-key" type="password" placeholder="输入密钥" autocomplete="off" spellcheck="false">
+            <p id="key-hint" class="field-help">密钥不会写入浏览器存储，也不会出现在下载文件中。</p>
+          </fieldset>
+        </section>
+        <p class="sidebar-footnote">原文与资料在本机读取。模型调用会将本轮所需内容发送到配置的 API；请使用可信接口。</p>
+      </aside>
+      <main id="workspace" class="workspace" tabindex="-1">
+        <section id="extract-panel" class="workflow-panel" aria-labelledby="extract-heading">
+          <div class="workspace-heading"><div><p class="eyebrow">BUILD YOUR STORY WORLD</p><h2 id="extract-heading">让长篇，成为可用的世界。</h2><p class="section-description">按章节整理人物与设定，保留进度，随时接着读写。</p></div><div class="workspace-actions"><span id="extract-status" class="status-badge" role="status">准备就绪</span><a class="text-button" href="/library" data-view="library">查看资料库 →</a></div></div>
+          <div id="extract-error" class="notice error" role="alert" hidden></div>
+          <section id="extract-settings" class="settings-card" aria-labelledby="extract-settings-heading">
+            <div class="section-heading"><span class="eyebrow">MANUSCRIPT</span><h2 id="extract-settings-heading">整理设置</h2></div>
+            <form id="extract-form">
+              <fieldset id="extract-fields" class="extract-options-grid">
+                <legend class="sr-only">小说与整理选项</legend>
+                <div class="fields">
+                  <label for="novel-file">选择小说 TXT</label><input id="novel-file" class="file-input" type="file" accept=".txt,text/plain">
+                  <button id="novel-clear-file" class="text-button" type="button" hidden>清除已选文件</button>
+                  <p id="file-note" class="field-help">上传原始文件字节；与命令行使用同一份续跑校验。</p>
+                  <label for="novel-path">或使用本机小说路径</label><input id="novel-path" type="text" placeholder="服务器本机上的 TXT 路径" spellcheck="false">
+                  <p class="field-help">已选文件优先。要使用本机路径，请先清除文件选择。</p>
+                  <label for="encoding">文本编码</label><input id="encoding" type="text" value="utf-8" spellcheck="false">
+                  <button id="extract-preview" class="button secondary full-width" type="button">预览章节 <span class="button-note">无需 API Key</span></button>
+                </div>
+                <div class="fields">
+                  <label for="output-dir">输出目录</label><input id="output-dir" type="text" placeholder="存放世界书与进度的本机目录" spellcheck="false" required>
+                  <p class="field-help">已有兼容进度会自动续跑，不会覆盖不兼容的检查点。</p>
+                  <label for="extract-mode">整理目标</label><select id="extract-mode"><option value="continuation">续写 · 整理故事与设定</option><option value="rewrite">同人 · 全局世界百科与人物</option><option value="roleplay">角色扮演 · 为指定角色整理</option></select>
+                  <div id="extract-roleplay-field" class="field-group" hidden><label for="extract-roleplay-character">扮演角色</label><input id="extract-roleplay-character" type="text" placeholder="小说中的角色名称"></div>
+                </div>
+                <details class="advanced"><summary>高级整理选项</summary><div class="fields advanced-fields">
+                  <label for="instruction">额外整理指令</label><textarea id="instruction" rows="4" placeholder="可选：需要特别关注的人物、设定或写作方向"></textarea>
+                  <label for="max-tool-rounds">每章最大工具轮次</label><input id="max-tool-rounds" type="number" min="1" step="1" value="8" required>
+                  <label for="retries">失败重试次数</label><input id="retries" type="number" min="0" step="1" value="3" required>
+                  <div class="field-pair"><div><label for="retry-base-delay">重试起始等待 / 秒</label><input id="retry-base-delay" type="number" min="0" step="any" value="1" required></div><div><label for="retry-max-delay">重试最长等待 / 秒</label><input id="retry-max-delay" type="number" min="0" step="any" value="30" required></div></div>
+                </div></details>
+              </fieldset>
+            </form>
+          </section>
+          <div class="task-card">
+            <div class="task-toolbar"><div><h3>整理进度</h3><p id="extract-progress-label" class="muted">选择小说后，可先预览章节。</p></div><div class="button-row"><button id="extract-start" class="button primary" type="submit" form="extract-form">开始 / 继续整理</button><button id="extract-cancel" class="button danger" type="button" disabled>停止任务</button></div></div>
+            <progress id="extract-progress" max="1" value="0" aria-label="章节整理进度"></progress>
+            <div class="progress-bottom"><span id="extract-active-chapter">尚未开始</span><button id="extract-reconnect" class="text-button" type="button" hidden>重新连接任务</button></div>
+            <p id="extract-recovery-note" class="field-help">关闭页面不会停止整理。进度保存在输出目录中，重新打开此页可连接当前任务。</p>
+          </div>
+          <details id="chapter-preview" class="task-card chapter-preview" hidden><summary><span>章节预览</span><span id="chapter-count" class="muted"></span></summary><p id="chapter-preview-note" class="field-help"></p><ol id="chapter-list" class="chapter-list"></ol></details>
+          <section class="task-card output-card" aria-labelledby="extract-output-heading"><div class="card-heading"><h3 id="extract-output-heading">实时整理输出</h3><span class="subtle-label">LIVE NOTES</span></div><p id="extract-stream-note" class="field-help" hidden>为保持页面流畅，仅显示最近的实时输出；完整资料请前往资料库读取。</p><pre id="extract-stream" class="live-output" tabindex="0">尚无输出。开始整理后，这里会显示模型的实时文字。</pre></section>
+          <details class="task-card event-card"><summary>任务事件 <span id="extract-event-count" class="muted">0</span></summary><p class="field-help">仅保留最近 160 条事件，不显示完整请求或工具参数。</p><ol id="extract-events" class="event-list" aria-label="整理事件"></ol></details>
+        </section>
+        <section id="chat-panel" class="workflow-panel" aria-label="聊天室" hidden>
+          <div class="chat-room">
+            <aside id="chat-sessions" class="chat-sessions" aria-labelledby="chat-sessions-heading">
+              <div class="room-sidebar-heading"><div><p class="eyebrow">CONVERSATIONS</p><h2 id="chat-sessions-heading">我的对话</h2></div><button id="chat-sessions-close" class="icon-button mobile-only" type="button" aria-label="关闭会话列表">×</button></div>
+              <button id="chat-new" class="button primary full-width" type="button" disabled>＋ 新对话</button>
+              <details id="chat-source" class="chat-source" open><summary>世界书与人物资料</summary>
+                <form id="chat-load-form"><fieldset id="chat-library-fields" class="fields"><legend class="sr-only">载入聊天资料</legend><label for="chat-lore-dir">资料目录</label><input id="chat-lore-dir" type="text" placeholder="已有世界书的本机目录" spellcheck="false" required><button id="chat-load" class="button secondary full-width" type="submit">载入资料，开始聊天</button></fieldset></form>
+              </details>
+              <fieldset id="chat-history-fields" class="chat-history-fields"><legend class="sr-only">本机保存的聊天历史</legend><div class="history-heading"><h3>历史对话</h3><button id="chat-history-refresh" class="text-button" type="button">刷新</button></div><div id="chat-history-list" class="conversation-list" role="list" aria-label="历史对话"><p class="field-help">载入资料或刷新历史，继续之前的故事。</p></div><p id="chat-history-note" class="field-help" role="status">聊天记录保存在资料目录中，点击会话即可恢复。</p></fieldset>
+              <a class="room-library-link" href="/library" data-view="library">浏览世界书与人物 <span aria-hidden="true">↗</span></a>
+            </aside>
+            <div class="chat-main">
+              <header class="room-header"><button id="chat-sessions-toggle" class="icon-button mobile-only" type="button" aria-label="打开会话列表" aria-haspopup="dialog" aria-controls="chat-sessions-dialog">☰</button><div class="room-heading"><h2 id="chat-room-title">新对话</h2><p id="chat-context-label">选择一份世界书，开始你的故事。</p></div><span id="chat-status" class="status-badge" role="status">尚未载入</span><button id="chat-settings-toggle" class="button quiet" type="button" aria-haspopup="dialog" aria-controls="chat-settings">对话设置</button></header>
+              <div id="chat-error" class="notice error" role="alert" hidden></div>
+              <div id="chat-warning" class="notice warning" role="alert" hidden></div>
+              <div class="room-reconnect"><button id="chat-reconnect" class="text-button" type="button" hidden>重新连接回复</button></div>
+              <section class="chat-card" aria-label="写作对话">
+                <div id="chat-messages" class="chat-messages" role="log" aria-live="off" aria-label="聊天记录" tabindex="0"><div id="chat-empty" class="empty-state"><span class="empty-ornament" aria-hidden="true">“</span><h3>让故事，从一句话开始。</h3><p>与角色对话，续写下一章，或探索另一种可能。<br>聊天不会修改源世界书。</p><button id="chat-setup" class="button secondary" type="button">选择聊天资料</button></div></div>
+                <form id="chat-form" class="composer"><div class="composer-inner">
+                  <details id="continuation-editor" class="continuation-editor">
+                    <summary>导入或编辑续写前缀 · 可选句子、段落或章节</summary>
+                    <div class="continuation-fields">
+                      <label for="continuation-file">导入 TXT 前缀</label><input id="continuation-file" type="file" accept=".txt,text/plain">
+                      <label for="continuation-context">故事前缀 <span class="label-note">可直接编辑，最多 28,000 字符</span></label><textarea id="continuation-context" rows="8" maxlength="28000" placeholder="导入 TXT，或直接粘贴并编辑故事前缀…"></textarea>
+                      <div class="continuation-options">
+                        <div><label for="continuation-scope">续写范围</label><select id="continuation-scope"><option value="sentence">最近一句</option><option value="paragraph">最近一段</option><option value="chapter">最近一章</option></select></div>
+                        <div><label for="continuation-words">目标字数</label><input id="continuation-words" type="number" min="100" max="10000" step="100" value="1000"></div>
+                      </div>
+                      <label for="continuation-goal">推进目标</label><textarea id="continuation-goal" rows="2" placeholder="可选：这一段希望发生什么"></textarea>
+                      <label for="continuation-conflict">冲突与悬念</label><textarea id="continuation-conflict" rows="2" placeholder="可选：核心矛盾或结尾钩子"></textarea>
+                      <p id="continuation-note" class="field-help" role="status">续写与同人模式可用；输入为空时，仍按普通聊天方式发送。</p>
+                    </div>
+                  </details>
+                  <label class="sr-only" for="chat-message">输入写作要求或对话内容</label><textarea id="chat-message" rows="2" placeholder="先选择聊天资料，再开始对话…" disabled></textarea><div class="composer-footer"><span id="chat-query-state" class="field-help" role="status">Enter 发送 · Shift + Enter 换行</span><div class="button-row"><button id="chat-cancel" class="button danger" type="button" disabled>停止生成</button><button id="chat-send" class="button primary" type="submit" disabled>发送 →</button></div></div></div></form>
+              </section>
+            </div>
+          </div>
+          <dialog id="chat-sessions-dialog" class="room-dialog sessions-dialog" aria-labelledby="chat-sessions-heading"></dialog>
+          <dialog id="chat-settings" class="room-dialog preferences-dialog" aria-labelledby="chat-settings-heading">
+            <div class="dialog-heading"><h2 id="chat-settings-heading">对话设置</h2><button id="chat-settings-close" class="icon-button" type="button" aria-label="关闭对话设置">×</button></div>
+            <div class="dialog-body">
+              <div id="chat-connection"></div>
+              <fieldset id="chat-options" class="fields chat-option-fields"><legend class="sr-only">本轮对话选项</legend>
+                <label for="chat-identity">你的昵称</label><input id="chat-identity" type="text" value="读者" maxlength="200">
+                <label for="chat-mode">写作方式</label><select id="chat-mode"><option value="continuation">续写</option><option value="rewrite">同人</option><option value="cosplay">Cosplay · 角色扮演</option></select>
+                <div id="chat-character-field" class="field-group" hidden><label for="chat-character">扮演角色</label><select id="chat-character"><option value="">请先载入角色资料</option></select><p id="chat-character-hint" class="field-help">仅列出资料中标记为可扮演的角色。</p></div>
+                <label for="chat-load-mode">世界书读取方式</label><select id="chat-load-mode"><option value="full">完整载入 · 全部资料进入上下文</option><option value="lazy">按需读取 · 由模型检索资料</option></select>
+                <p class="field-help">模型连接、写作方式、昵称和读取方式均在下一条消息生效，无需新建对话；已有聊天记录会保留。</p>
+              </fieldset>
+              <details class="task-card event-card"><summary>本次对话事件 <span id="chat-event-count" class="muted">0</span></summary><p class="field-help">仅保留最近 80 条事件。失败或停止的轮次不会加入成功对话历史。</p><ol id="chat-events" class="event-list" aria-label="聊天事件"></ol></details>
+              <p class="field-help refresh-note">聊天历史保存在本机，连接密钥不会随历史保存。刷新后可从会话列表恢复；正在生成的回复请先等待完成或停止。</p>
+            </div>
+          </dialog>
+        </section>
+        <section id="library-section" class="library-section" aria-labelledby="library-heading" hidden>
+          <div class="library-heading"><div><p class="eyebrow">STORY REFERENCE</p><h2 id="library-heading">资料库</h2><p class="section-description">在这里浏览、搜索和下载世界书与人物资料。只读访问，不会修改源文件。</p></div><button id="library-to-chat" class="button primary" type="button" disabled>用这份资料进入聊天室 <span aria-hidden="true">↗</span></button></div>
+          <form id="library-form" class="library-path-form"><label class="sr-only" for="library-dir">要浏览的资料目录</label><input id="library-dir" type="text" placeholder="填写资料目录，或等待整理完成后自动载入" spellcheck="false" required><button id="library-load" class="button secondary" type="submit">读取已有资料</button></form>
+          <div id="library-error" class="notice error" role="alert" hidden></div>
+          <p id="library-source" class="field-help" role="status">尚未读取资料。</p>
+          <div class="library-tools"><div class="library-filter-fields"><label class="sr-only" for="library-search">搜索资料</label><input id="library-search" type="search" placeholder="搜索名称、正文、标签…" disabled><label class="sr-only" for="library-kind">条目类别</label><select id="library-kind" disabled><option value="all">全部条目</option><option value="worldbook">世界书</option><option value="characters">人物</option></select></div><div class="download-links" aria-label="下载 JSON 文件"><a id="download-worldbook" aria-disabled="true">世界书 JSON</a><a id="download-characters" aria-disabled="true">人物 JSON</a><a id="download-progress" aria-disabled="true">进度 JSON</a></div></div>
+          <div class="library-stats" aria-live="polite"><span>世界书 <strong id="worldbook-count">—</strong></span><span>人物 <strong id="character-count">—</strong></span><span id="library-result-count" class="muted"></span></div>
+          <div id="library-entries" class="library-entries"><p class="library-empty">整理出的世界与人物，会在这里相遇。也可以直接读取已有资料。</p></div>
+          <button id="library-more" class="button quiet full-width" type="button" hidden>显示更多条目</button>
+        </section>
+        <footer class="workspace-footer"><span>Lorewriter / 本地阅读与写作</span><span>以原文为起点，让想象有据可循。</span></footer>
+      </main>
+    </div>
+  </div>
+</body>
+</html>

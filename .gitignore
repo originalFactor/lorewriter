@@ -1,0 +1,13 @@
+# Python
+__pycache__/
+.pytest_cache/
+*.py[cod]
+
+# Poetry / local environment
+.venv/
+
+# Generated lore state and logs
+lore-output/
+monitor.jsonl
+
+/*.txt

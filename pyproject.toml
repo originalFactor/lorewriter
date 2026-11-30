@@ -1,0 +1,24 @@
+[tool.poetry]
+name = "lorewriter"
+version = "0.1.0"
+description = "Sequential LLM harness for extracting worldbuilding and character cards from novels"
+authors = ["lorewriter"]
+readme = "README.md"
+packages = [{ include = "lorewriter" }]
+include = [{ path = "lorewriter/web_static/*", format = ["sdist", "wheel"] }]
+
+[tool.poetry.dependencies]
+python = "^3.11"
+openai = ">=1.54,<2.0"
+textual = ">=0.70,<2.0"
+
+[tool.poetry.group.dev.dependencies]
+pytest = ">=8.0,<9.0"
+
+[tool.poetry.scripts]
+lorewriter = "lorewriter.cli:main"
+lorewriter-chat = "lorewriter.chat_cli:main"
+
+[build-system]
+requires = ["poetry-core>=1.8.0"]
+build-backend = "poetry.core.masonry.api"
