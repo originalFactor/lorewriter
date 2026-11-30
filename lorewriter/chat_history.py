@@ -12,6 +12,18 @@ from uuid import uuid4
 
 from .models import utc_now
 
+DEFAULT_SUMMARY_TOKEN_THRESHOLD = 32000
+DEFAULT_SUMMARY_KEEP_TURNS = 8
+
+
+def validate_summary_settings(threshold: int, keep: int) -> None:
+    if type(threshold) is not int or not 0 <= threshold <= 10_000_000:
+        raise ValueError("summary_token_threshold must be an integer from 0 to 10000000")
+    if type(keep) is not int or not 0 <= keep <= 1000:
+        raise ValueError("summary_keep_turns must be an integer from 0 to 1000")
+
+
+
 
 @dataclass(slots=True)
 class ChatRecord:
@@ -23,6 +35,11 @@ class ChatRecord:
     character_id: str | None = None
     nickname: str = "读者"
     messages: list[dict[str, Any]] = field(default_factory=list)
+    summary: str = ""
+    summarized_messages: int = 0
+    last_total_tokens: int | None = None
+    summary_token_threshold: int = DEFAULT_SUMMARY_TOKEN_THRESHOLD
+    summary_keep_turns: int = DEFAULT_SUMMARY_KEEP_TURNS
 
     @property
     def title(self) -> str:
@@ -106,14 +123,20 @@ def _validate_messages(messages: Any) -> None:
 def _validate_payload(payload: Any, session_id: str) -> None:
     if not isinstance(payload, dict):
         raise ValueError("history must contain a JSON object")
+    version = payload.get("version")
+    if type(version) is not int or version not in (1, 2):
+        raise ValueError("unsupported history version; expected 1 or 2")
     fields = {
         "version", "id", "created_at", "updated_at", "mode", "load_mode",
         "character_id", "nickname", "messages",
     }
+    if version == 2:
+        fields.update({
+            "summary", "summarized_messages", "last_total_tokens",
+            "summary_token_threshold", "summary_keep_turns",
+        })
     if payload.keys() != fields:
         raise ValueError("history must contain exactly the version and ChatRecord fields")
-    if type(payload["version"]) is not int or payload["version"] != 1:
-        raise ValueError("unsupported history version; expected 1")
     if payload["id"] != session_id:
         raise ValueError("history id must match its filename")
     _timestamp(payload["created_at"], "created_at")
@@ -127,6 +150,32 @@ def _validate_payload(payload: Any, session_id: str) -> None:
     if not isinstance(payload["nickname"], str):
         raise ValueError("nickname must be a string")
     _validate_messages(payload["messages"])
+    if version == 2:
+        summary = payload["summary"]
+        if not isinstance(summary, str):
+            raise ValueError("summary must be a string")
+        summarized_messages = payload["summarized_messages"]
+        if (
+            type(summarized_messages) is not int
+            or not 0 <= summarized_messages <= len(payload["messages"])
+        ):
+            raise ValueError("summarized_messages must be an integer within messages")
+        if summarized_messages > 0 and not summary.strip():
+            raise ValueError("summary must not be empty when messages are summarized")
+        if summary:
+            if summarized_messages == 0:
+                raise ValueError("summarized_messages must be positive when summary is present")
+            if (
+                summarized_messages < len(payload["messages"])
+                and payload["messages"][summarized_messages].get("role") != "user"
+            ):
+                raise ValueError("summarized_messages must end at a user-message boundary")
+        total_tokens = payload["last_total_tokens"]
+        if total_tokens is not None and (type(total_tokens) is not int or total_tokens < 0):
+            raise ValueError("last_total_tokens must be a non-negative integer or null")
+        validate_summary_settings(
+            payload["summary_token_threshold"], payload["summary_keep_turns"]
+        )
 
 
 class ChatHistoryStore:
@@ -144,7 +193,7 @@ class ChatHistoryStore:
         path = self._path(record.id)
         updated_at = utc_now()
         payload = {
-            "version": 1,
+            "version": 2,
             "id": record.id,
             "created_at": record.created_at,
             "updated_at": updated_at,
@@ -153,6 +202,11 @@ class ChatHistoryStore:
             "character_id": record.character_id,
             "nickname": record.nickname,
             "messages": record.messages,
+            "summary": record.summary,
+            "summarized_messages": record.summarized_messages,
+            "last_total_tokens": record.last_total_tokens,
+            "summary_token_threshold": record.summary_token_threshold,
+            "summary_keep_turns": record.summary_keep_turns,
         }
         try:
             _validate_payload(payload, record.id)

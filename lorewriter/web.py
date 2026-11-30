@@ -20,7 +20,12 @@ from typing import Any, Callable, Coroutine
 from urllib.parse import parse_qs, urlsplit
 
 from .chat import LoreChatSession, build_chat_system_prompt, build_continuation_request, load_lore_state
-from .chat_history import ChatHistoryStore, ChatRecord
+from .chat_history import (
+    DEFAULT_SUMMARY_KEEP_TURNS,
+    DEFAULT_SUMMARY_TOKEN_THRESHOLD,
+    ChatHistoryStore,
+    ChatRecord,
+)
 from .harness import NovelHarness
 from .llm import OpenAIChatClient
 from .models import LoreState
@@ -36,7 +41,7 @@ _MAX_EVENT_BYTES = 512 * 1024
 _MAX_JOBS = 128
 _MAX_SESSIONS = 16
 _MAX_ACTIVE = 8
-_MAX_HISTORY = 1024 * 1024
+_MAX_OUTPUT_CHARACTERS = 1024 * 1024
 _STATIC = Path(__file__).with_name("web_static")
 _FILES = {"worldbook": "worldbook.json", "characters": "characters.json", "progress": "progress.json"}
 
@@ -162,7 +167,7 @@ class _Monitor:
 
     def on_output_delta(self, delta: str) -> None:
         self.output_characters += len(delta)
-        if self.output_characters > _MAX_HISTORY:
+        if self.output_characters > _MAX_OUTPUT_CHARACTERS:
             raise ValueError("model output exceeded the 1 MiB character limit for one request")
         # Limit each event as well as total retention, including pathological gateways.
         for offset in range(0, min(len(delta), _MAX_EVENT_BYTES), 4096):
@@ -204,6 +209,8 @@ class _Application:
             "output_dir": str(defaults.get("output_dir") or "lore-output"),
             "lore_dir": str(defaults.get("lore_dir") or defaults.get("output_dir") or "lore-output"),
             "load_mode": defaults.get("load_mode") or "full",
+            "summary_token_threshold": DEFAULT_SUMMARY_TOKEN_THRESHOLD if defaults.get("summary_token_threshold") is None else defaults["summary_token_threshold"],
+            "summary_keep_turns": DEFAULT_SUMMARY_KEEP_TURNS if defaults.get("summary_keep_turns") is None else defaults["summary_keep_turns"],
             "initial_view": defaults.get("initial_view", "extract"),
             "instruction": defaults.get("instruction", "提取本章新增或确认的世界观和角色信息。"),
             "encoding": defaults.get("encoding", "utf-8"),
@@ -420,6 +427,12 @@ class _Application:
             else:
                 record = ChatRecord()
                 record.load_mode = self.config["load_mode"]
+            threshold_default = record.summary_token_threshold if "session_id" in data else self.config["summary_token_threshold"]
+            keep_default = record.summary_keep_turns if "session_id" in data else self.config["summary_keep_turns"]
+            summary_token_threshold = _number(data, "summary_token_threshold", threshold_default, maximum=10_000_000, integer=True)
+            summary_keep_turns = _number(data, "summary_keep_turns", keep_default, maximum=1000, integer=True)
+            record.summary_token_threshold = summary_token_threshold
+            record.summary_keep_turns = summary_keep_turns
             client = OpenAIChatClient(key, model, base_url)
             try:
                 session = LoreChatSession(state, client, history_store=history, record=record)
@@ -429,7 +442,7 @@ class _Application:
             chat_id = uuid.uuid4().hex
             self.chats[chat_id] = _Chat(state, session, client, key, model, base_url)
             messages = [{"role": message["role"], "content": message["content"]} for message in record.messages if message.get("role") in ("user", "assistant") and isinstance(message.get("content"), str) and message["content"].strip() and not message.get("tool_calls")]
-            return {"chat_id": chat_id, "worldbook_count": len(state.worldbook), "character_count": len(state.characters), "characters": [{"id": entry.id, "name": entry.name, "isRoleplayable": entry.isRoleplayable} for entry in state.characters], "session_id": record.id, "messages": messages, "mode": record.mode, "load_mode": record.load_mode, "character_id": record.character_id, "user_identity": record.nickname}
+            return {"chat_id": chat_id, "worldbook_count": len(state.worldbook), "character_count": len(state.characters), "characters": [{"id": entry.id, "name": entry.name, "isRoleplayable": entry.isRoleplayable} for entry in state.characters], "session_id": record.id, "messages": messages, "mode": record.mode, "load_mode": record.load_mode, "character_id": record.character_id, "user_identity": record.nickname, "summary_token_threshold": record.summary_token_threshold, "summary_keep_turns": record.summary_keep_turns, "last_total_tokens": record.last_total_tokens, "summarized_messages": record.summarized_messages}
         job_route = re.fullmatch(r"/api/jobs/([a-f0-9]{32})(/cancel)?", path)
         if job_route:
             job = self.jobs.get(job_route[1])
@@ -462,6 +475,8 @@ class _Application:
                     raise WebError("chat is busy; wait for the current reply to finish", 409)
                 mode = _text(data, "mode", chat.session.record.mode)
                 load_mode = _text(data, "load_mode", chat.session.record.load_mode)
+                summary_token_threshold = _number(data, "summary_token_threshold", chat.session.record.summary_token_threshold, maximum=10_000_000, integer=True)
+                summary_keep_turns = _number(data, "summary_keep_turns", chat.session.record.summary_keep_turns, maximum=1000, integer=True)
                 message = _text(data, "message", limit=32000).strip()
                 if "writing_task" in data:
                     task = data["writing_task"]
@@ -488,8 +503,6 @@ class _Application:
                 if mode == "cosplay" and character is None:
                     raise WebError("Cosplay mode requires an existing roleplayable character_id")
                 build_chat_system_prompt(chat.state, mode, character if mode == "cosplay" else None, load_mode, identity)
-                if len(chat.session.messages) >= 100 or len(json.dumps(chat.session.messages, ensure_ascii=False)) > _MAX_HISTORY:
-                    raise WebError("chat history limit reached; start a new chat", 409)
                 key, model, base_url = self._credentials({"api_key": chat.secret, "model": chat.model, "base_url": chat.base_url, **data})
                 job = self._reserve_job()
                 monitor = _Monitor(job, key)
@@ -502,8 +515,9 @@ class _Application:
                         chat.client = chat.session.client = client
                         chat.secret, chat.model, chat.base_url = key, model, base_url
                         await _close_client(previous)
-                    response = await chat.session.reply(message, mode=mode, load_mode=load_mode, character_id=character_id, user_identity=identity, on_text=monitor.on_output_delta, on_tool=lambda name, result: job.emit("tool_call", name=name[:200]), on_round=lambda: job.emit("round_start"))
-                    result: dict[str, Any] = {"response": response}
+                    response = await chat.session.reply(message, mode=mode, load_mode=load_mode, character_id=character_id, user_identity=identity, on_text=monitor.on_output_delta, on_tool=lambda name, result: job.emit("tool_call", name=name[:200]), on_round=lambda: job.emit("round_start"), summary_token_threshold=summary_token_threshold, summary_keep_turns=summary_keep_turns, on_summary=lambda: job.emit("context_summary_start"))
+                    record = chat.session.record
+                    result: dict[str, Any] = {"response": response, "summary_token_threshold": record.summary_token_threshold, "summary_keep_turns": record.summary_keep_turns, "last_total_tokens": record.last_total_tokens, "summarized_messages": record.summarized_messages}
                     try:
                         chat.session.save()
                     except (OSError, ValueError) as exc:

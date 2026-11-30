@@ -49,6 +49,19 @@ def make_payload(**overrides: Any) -> dict[str, Any]:
     return values
 
 
+def make_v2_payload(**overrides: Any) -> dict[str, Any]:
+    values = make_payload(
+        version=2,
+        summary="",
+        summarized_messages=0,
+        last_total_tokens=None,
+        summary_token_threshold=history.DEFAULT_SUMMARY_TOKEN_THRESHOLD,
+        summary_keep_turns=history.DEFAULT_SUMMARY_KEEP_TURNS,
+    )
+    values.update(overrides)
+    return values
+
+
 def write_payload(root: Path, payload: Any, session_id: str = SESSION_ID) -> Path:
     root.mkdir(parents=True, exist_ok=True)
     path = root / f"{session_id}.json"
@@ -135,7 +148,7 @@ def test_all_settings_and_complete_context_round_trip(tmp_path, monkeypatch, mes
     path = root / f"{record.id}.json"
     payload = json.loads(path.read_text(encoding="utf-8"))
     assert payload == {
-        "version": 1,
+        "version": 2,
         "id": record.id,
         "created_at": CREATED_AT,
         "updated_at": UPDATED_AT,
@@ -144,6 +157,11 @@ def test_all_settings_and_complete_context_round_trip(tmp_path, monkeypatch, mes
         "character_id": record.character_id,
         "nickname": "访客·苏晴",
         "messages": original_messages,
+        "summary": "",
+        "summarized_messages": 0,
+        "last_total_tokens": None,
+        "summary_token_threshold": history.DEFAULT_SUMMARY_TOKEN_THRESHOLD,
+        "summary_keep_turns": history.DEFAULT_SUMMARY_KEEP_TURNS,
     }
     assert "api_key" not in payload
     assert list(root.iterdir()) == [path]
@@ -152,6 +170,47 @@ def test_all_settings_and_complete_context_round_trip(tmp_path, monkeypatch, mes
     loaded.messages[0]["content"] = "另一个问题"
     assert path.read_bytes() == original_bytes
     assert store.load(record.id) == record
+
+
+def test_legacy_v1_history_loads_defaults_without_rewriting(tmp_path) -> None:
+    path = write_payload(tmp_path, make_payload())
+    original_bytes = path.read_bytes()
+
+    record = ChatHistoryStore(tmp_path).load(SESSION_ID)
+
+    assert record.summary == ""
+    assert record.summarized_messages == 0
+    assert record.last_total_tokens is None
+    assert record.summary_token_threshold == history.DEFAULT_SUMMARY_TOKEN_THRESHOLD
+    assert record.summary_keep_turns == history.DEFAULT_SUMMARY_KEEP_TURNS
+    assert path.read_bytes() == original_bytes
+
+
+def test_v2_summary_and_usage_round_trip_with_complete_tool_history(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(history, "utc_now", lambda: UPDATED_AT)
+    messages = lazy_messages()
+    record = make_record(
+        load_mode="lazy",
+        messages=messages,
+        summary="林默已进入港口并听见钟声。",
+        summarized_messages=7,
+        last_total_tokens=45123,
+        summary_token_threshold=30000,
+        summary_keep_turns=5,
+    )
+    store = ChatHistoryStore(tmp_path / "history")
+
+    store.save(record)
+    loaded = store.load(record.id)
+
+    assert loaded == record
+    assert loaded.messages == messages
+    payload = json.loads((store.root / f"{record.id}.json").read_text(encoding="utf-8"))
+    assert payload["version"] == 2
+    assert payload["summary"] == record.summary
+    assert payload["summarized_messages"] == 7
+    assert payload["last_total_tokens"] == 45123
+    assert payload["messages"] == messages
 
 
 @pytest.mark.parametrize(
@@ -250,7 +309,7 @@ def test_invalid_utf8_is_a_value_error_with_path(tmp_path) -> None:
 @pytest.mark.parametrize(
     ("field", "invalid"),
     [
-        ("version", 2), ("version", True), ("version", "1"),
+        ("version", 3), ("version", True), ("version", "1"),
         ("id", "b" * 32), ("id", 123),
         ("created_at", "yesterday"), ("created_at", None),
         ("updated_at", "2026-99-99"), ("updated_at", 123),
@@ -276,6 +335,55 @@ def test_missing_schema_fields_are_rejected(tmp_path, missing) -> None:
         ChatHistoryStore(tmp_path).load(SESSION_ID)
     assert str(path) in str(error.value)
 
+
+
+@pytest.mark.parametrize(
+    "missing",
+    ["summary", "summarized_messages", "last_total_tokens", "summary_token_threshold", "summary_keep_turns"],
+)
+def test_missing_v2_summary_fields_are_rejected(tmp_path, missing) -> None:
+    payload = make_v2_payload()
+    del payload[missing]
+    path = write_payload(tmp_path, payload)
+    with pytest.raises(ValueError) as error:
+        ChatHistoryStore(tmp_path).load(SESSION_ID)
+    assert str(path) in str(error.value)
+
+
+def test_v2_rejects_unknown_fields(tmp_path) -> None:
+    path = write_payload(tmp_path, make_v2_payload(api_key="not persisted"))
+    with pytest.raises(ValueError, match="exactly") as error:
+        ChatHistoryStore(tmp_path).load(SESSION_ID)
+    assert str(path) in str(error.value)
+
+
+@pytest.mark.parametrize(
+    ("overrides", "reason"),
+    [
+        ({"summary": "compact", "summarized_messages": 1}, "user-message boundary"),
+        ({"summarized_messages": 1}, "summary must not be empty"),
+        ({"summary": "compact", "summarized_messages": 0}, "must be positive"),
+        ({"summarized_messages": 3}, "summarized_messages"),
+        ({"summary": None}, "summary must be a string"),
+        ({"summary_token_threshold": True}, "summary_token_threshold"),
+        ({"summary_token_threshold": 10_000_001}, "summary_token_threshold"),
+        ({"summary_keep_turns": False}, "summary_keep_turns"),
+        ({"summary_keep_turns": 1001}, "summary_keep_turns"),
+        ({"last_total_tokens": True}, "last_total_tokens"),
+        ({"last_total_tokens": -1}, "last_total_tokens"),
+        ({"last_total_tokens": 1.5}, "last_total_tokens"),
+    ],
+)
+def test_invalid_v2_summary_state_is_rejected(tmp_path, overrides, reason) -> None:
+    path = write_payload(tmp_path, make_v2_payload(**overrides))
+    with pytest.raises(ValueError, match=reason) as error:
+        ChatHistoryStore(tmp_path).load(SESSION_ID)
+    assert str(path) in str(error.value)
+
+
+def test_summary_settings_accept_inclusive_limits() -> None:
+    assert history.validate_summary_settings(0, 0) is None
+    assert history.validate_summary_settings(10_000_000, 1000) is None
 
 @pytest.mark.parametrize(
     "messages",

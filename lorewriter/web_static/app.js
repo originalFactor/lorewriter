@@ -179,6 +179,46 @@
     updateControls();
   }
 
+  function updateSummaryStatus() {
+    const session = state.chatSession;
+    if (!session) {
+      $("chat-summary-status").textContent = "载入会话后显示最近一次 API token 用量；未提供 usage 时不会估算。";
+      return;
+    }
+    const details = [];
+    if (session.summaryInProgress) details.push("正在累计较早对话的摘要…");
+    if (!session.hasMessages) {
+      details.push("尚无成功回复的 API token 用量。");
+    } else if (Number.isInteger(session.lastTotalTokens) && session.lastTotalTokens >= 0) {
+      details.push(`最近成功回复的 API total_tokens：${number(session.lastTotalTokens)}。`);
+    } else {
+      details.push("最近成功回复未提供 total_tokens；不会估算。");
+    }
+    if (Number.isInteger(session.summarizedMessages) && session.summarizedMessages > 0) {
+      details.push(`已纳入累计摘要的历史消息：${number(session.summarizedMessages)} 条。`);
+    }
+    $("chat-summary-status").textContent = details.join(" ");
+  }
+
+  function summarySettings() {
+    const fields = [
+      ["chat-summary-token-threshold", "摘要 token 阈值", 10000000],
+      ["chat-summary-keep-turns", "保留完整轮数", 1000],
+    ];
+    const values = [];
+    for (const [id, label, maximum] of fields) {
+      const input = $(id);
+      const raw = input.value.trim();
+      const value = Number(raw);
+      if (!raw || !input.checkValidity() || !Number.isSafeInteger(value) || value < 0 || value > maximum) {
+        focusField(input);
+        throw new Error(`${label}须为 0 到 ${number(maximum)} 之间的整数。`);
+      }
+      values.push(value);
+    }
+    return { summary_token_threshold: values[0], summary_keep_turns: values[1] };
+  }
+
   function continuationContext() {
     const source = $("continuation-context").value.trim();
     const scope = $("continuation-scope").value;
@@ -348,6 +388,7 @@
     const chapter = event.chapter === undefined ? "" : `章节 ${text(event.chapter)} · `;
     switch (event.event) {
       case "chapter_start": return `${chapter}${event.resumed ? "从进度继续" : "开始整理"}${event.title ? `：${text(event.title)}` : ""}`;
+      case "context_summary_start": return "开始累计摘要较早的对话上下文";
       case "chapter_done": return `${chapter}已完成`;
       case "summary_start": return `${chapter}整理章节摘要`;
       case "input": return `${chapter}请求模型${event.request === undefined ? "" : ` · 第 ${text(event.request)} 次请求`}`;
@@ -391,6 +432,13 @@
       if (event.event === "output_delta") {
         appendStream(kind, record, event.delta);
         continue;
+      }
+      if (kind === "chat" && event.event === "context_summary_start") {
+        if (state.chatSession) {
+          state.chatSession.summaryInProgress = true;
+          updateSummaryStatus();
+        }
+        $("chat-query-state").textContent = "正在累计较早对话的摘要…";
       }
       if (event.event === "progress" && kind === "extract") {
         const total = Number(event.total);
@@ -516,6 +564,18 @@
         record.assistant.note.textContent = record.assistant.body.textContent ? "已完成" : "本轮没有返回正文";
         $("chat-query-state").textContent = "回复完成 · Enter 发送 · Shift + Enter 换行";
         showError("chat-warning", data.result?.warning ? `回复已完成，但聊天历史保存失败：${text(data.result.warning)} 当前对话仍可继续，请勿重复发送本轮；刷新前请留存需要的文字。` : "");
+        const session = state.chatSession;
+        if (session && data.result) {
+          session.summaryTokenThreshold = data.result.summary_token_threshold;
+          session.summaryKeepTurns = data.result.summary_keep_turns;
+          session.lastTotalTokens = data.result.last_total_tokens;
+          session.summarizedMessages = data.result.summarized_messages || 0;
+          session.hasMessages = true;
+          session.summaryInProgress = false;
+          $("chat-summary-token-threshold").value = text(session.summaryTokenThreshold);
+          $("chat-summary-keep-turns").value = text(session.summaryKeepTurns);
+          updateSummaryStatus();
+        }
         if (state.chatSession) refreshHistory(state.chatSession.path);
       } else {
         record.assistant.article.classList.add("incomplete");
@@ -525,6 +585,10 @@
         $("chat-message").value = record.message;
         $("chat-query-state").textContent = "本轮输入已恢复，可编辑后重发。";
         showError("chat-error", cancelled ? "本轮已停止，输入已放回编辑框；本轮不会加入后续对话上下文。" : data.error || "回复失败，输入已恢复。请检查连接或调整要求后重试。");
+        if (state.chatSession) {
+          state.chatSession.summaryInProgress = false;
+          updateSummaryStatus();
+        }
       }
       const pane = $("chat-messages");
       if (nearBottom(pane)) pane.scrollTop = pane.scrollHeight;
@@ -699,10 +763,12 @@
     try {
       const config = connection();
       if (!path.trim()) throw new Error("请填写世界书目录。");
+      const summary = sessionId === undefined ? summarySettings() : null;
       state.chatWorking = true;
       status("chat-status", "正在载入资料", "running");
       updateControls();
       const body = { lore_dir: path.trim(), ...config };
+      if (summary) Object.assign(body, summary);
       if (sessionId !== undefined) body.session_id = sessionId;
       const data = await api("/api/chats", { method: "POST", body });
       if (!data.chat_id || !Array.isArray(data.characters)) throw new Error("服务未返回有效的聊天会话。");
@@ -718,7 +784,15 @@
           }
         }
       }
-      state.chatSession = { id: nextSession, path: path.trim(), sessionId: text(data.session_id) };
+      state.chatSession = {
+        id: nextSession, path: path.trim(), sessionId: text(data.session_id),
+        summaryTokenThreshold: data.summary_token_threshold,
+        summaryKeepTurns: data.summary_keep_turns,
+        lastTotalTokens: data.last_total_tokens,
+        summarizedMessages: data.summarized_messages || 0,
+        hasMessages: Array.isArray(data.messages) && data.messages.length > 0,
+        summaryInProgress: false,
+      };
       $("chat-lore-dir").value = path.trim();
       $("chat-messages").replaceChildren();
       const note = document.createElement("div");
@@ -743,6 +817,9 @@
         const match = state.playable.find((character) => text(character.id) === desired || text(character.name) === desired);
         if (match) $("chat-character").value = text(match.id);
       }
+      if (Number.isInteger(data.summary_token_threshold)) $("chat-summary-token-threshold").value = text(data.summary_token_threshold);
+      if (Number.isInteger(data.summary_keep_turns)) $("chat-summary-keep-turns").value = text(data.summary_keep_turns);
+      updateSummaryStatus();
       if (Array.isArray(data.messages)) {
         for (const message of data.messages) {
           if (!message || !["user", "assistant"].includes(message.role)) continue;
@@ -836,7 +913,11 @@
     if (!state.ready || chatBusy() || !state.chatSession) return;
     const message = $("chat-message").value.trim();
     let task;
-    try { task = writingTask(); } catch (error) { showError("chat-error", error); return; }
+    let summary;
+    try {
+      task = writingTask();
+      summary = summarySettings();
+    } catch (error) { showError("chat-error", error); return; }
     if (!message && !task) return;
     showError("chat-error", "");
     try {
@@ -848,7 +929,7 @@
       status("chat-status", "正在发送", "running");
       $("chat-query-state").textContent = "正在提交本轮要求…";
       updateControls();
-      const body = { ...config, message, mode, character_id, user_identity, load_mode: $("chat-load-mode").value };
+      const body = { ...config, ...summary, message, mode, character_id, user_identity, load_mode: $("chat-load-mode").value };
       if (task) body.writing_task = task;
       const result = await api(`/api/chats/${encodeURIComponent(state.chatSession.id)}/messages`, { method: "POST", body });
       if (!result.job_id) throw new Error("服务未返回回复任务编号。");
@@ -1150,6 +1231,7 @@
     try {
       const config = await api("/api/config");
       const fields = {
+        "chat-summary-token-threshold": "summary_token_threshold", "chat-summary-keep-turns": "summary_keep_turns",
         model: "model", "base-url": "base_url", "novel-path": "novel_path", "output-dir": "output_dir", "chat-lore-dir": "lore_dir", instruction: "instruction", encoding: "encoding", "max-tool-rounds": "max_tool_rounds", retries: "retries", "retry-base-delay": "retry_base_delay", "retry-max-delay": "retry_max_delay", "extract-roleplay-character": "roleplay_character",
       };
       for (const [id, key] of Object.entries(fields)) {

@@ -142,7 +142,11 @@
                 <label for="chat-mode">写作方式</label><select id="chat-mode"><option value="continuation">续写</option><option value="rewrite">同人</option><option value="cosplay">Cosplay · 角色扮演</option></select>
                 <div id="chat-character-field" class="field-group" hidden><label for="chat-character">扮演角色</label><select id="chat-character"><option value="">请先载入角色资料</option></select><p id="chat-character-hint" class="field-help">仅列出资料中标记为可扮演的角色。</p></div>
                 <label for="chat-load-mode">世界书读取方式</label><select id="chat-load-mode"><option value="full">完整载入 · 全部资料进入上下文</option><option value="lazy">按需读取 · 由模型检索资料</option></select>
-                <p class="field-help">模型连接、写作方式、昵称和读取方式均在下一条消息生效，无需新建对话；已有聊天记录会保留。</p>
+                <label for="chat-summary-token-threshold">摘要 token 阈值</label><input id="chat-summary-token-threshold" type="number" min="0" max="10000000" step="1" required>
+                <label for="chat-summary-keep-turns">保留最近完整轮数</label><input id="chat-summary-keep-turns" type="number" min="0" max="1000" step="1" required>
+                <p class="field-help">API 返回的 total_tokens 达到阈值后，会在下一条消息前累计摘要；保留最近 N 个完整用户回合（包括工具请求与结果）。未返回 usage 时不估算，阈值 0 禁用摘要。</p>
+                <p class="field-help">模型连接、写作方式、昵称、读取方式和摘要设置均在下一条消息生效；完整聊天历史始终保留。</p>
+                <p id="chat-summary-status" class="field-help" role="status">载入会话后显示最近一次 API token 用量；未提供 usage 时不会估算。</p>
               </fieldset>
               <details class="task-card event-card"><summary>本次对话事件 <span id="chat-event-count" class="muted">0</span></summary><p class="field-help">仅保留最近 80 条事件。失败或停止的轮次不会加入成功对话历史。</p><ol id="chat-events" class="event-list" aria-label="聊天事件"></ol></details>
               <p class="field-help refresh-note">聊天历史保存在本机，连接密钥不会随历史保存。刷新后可从会话列表恢复；正在生成的回复请先等待完成或停止。</p>

@@ -94,6 +94,15 @@ TUI 和 Web UI 中的昵称会作为用户身份传入模型。昵称与已加�
 poetry run lorewriter-chat --lore-dir lore-output --load-mode lazy
 ```
 
+聊天上下文默认在 API 最近一次返回的 `total_tokens` 达到 32,000 后，于下一条消息前累计摘要，并保留最近 8 个完整用户回合（相关工具请求与结果一并保留）。没有 usage 时不会估算；阈值为 `0` 可禁用自动摘要，保留轮数为 `0` 可不保留未摘要尾部。摘要会额外调用一次模型；如果该请求失败，已有完整聊天历史不会被删除。完整消息始终保存在本机记录中，旧版本仍可从原始完整对话记录恢复。
+
+```bash
+# 覆盖默认摘要阈值和保留轮数；不传时新会话使用默认值，恢复会话沿用已保存配置
+poetry run lorewriter-chat --lore-dir lore-output --summary-token-threshold 32000 --summary-keep-turns 8
+```
+
+Web UI 在“对话设置”中提供相同选项。CLI 可用 `--summary-token-threshold 0` 关闭自动摘要；`--summary-keep-turns 0` 允许摘要涵盖所有完整对话轮次。
+
 - `full`（默认）：每次请求提供全部世界书和角色卡正文。
 - `lazy`：初始上下文只提供世界观总览，以及世界书和角色卡的 `id`、名称、`summary` 简介、`isRoleplayable` 和 tags；额外预加载匹配用户身份的完整角色卡，Cosplay 还提供当前 AI 扮演角色的完整角色卡，同一卡片只提供一次，其余角色仍只有目录。名称或 tag 为 `世界观总览` 的世界书条目会作为总览提供；没有此类条目时明确标记缺失，不会自动编造总览。
 - Lazy 的系统提示词要求回答前先查询相关条目；模型通过只读 `read_lore(kind, entry_id)` 获取完整内容，可连续或并行查询，结果保留在当前会话供后续复用。每条用户消息最多进行 8 轮查询，随后仅允许文本回复；不会向聊天模型暴露创建、修改或删除工具。模型服务需支持 tool calling。

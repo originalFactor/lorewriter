@@ -20,6 +20,7 @@ class ToolCall:
 class ChatTurn:
     content: str
     tool_calls: list[ToolCall]
+    total_tokens: int | None = None
 
 
 class ChatClient(Protocol):
@@ -51,6 +52,7 @@ class OpenAIChatClient:
             "model": self.model,
             "messages": messages,
             "stream": True,
+            "stream_options": {"include_usage": True},
         }
         if tools:
             request["tools"] = tools
@@ -58,8 +60,12 @@ class OpenAIChatClient:
         stream = await self.client.chat.completions.create(**request)
         content_parts: list[str] = []
         calls: dict[int, dict[str, str]] = {}
+        total_tokens: int | None = None
 
         async for chunk in stream:
+            if chunk.usage is not None:
+                value = chunk.usage.total_tokens
+                total_tokens = value if type(value) is int and value >= 0 else None
             if not chunk.choices:
                 continue
             delta = chunk.choices[0].delta
@@ -88,6 +94,7 @@ class OpenAIChatClient:
                 )
                 for _, call in sorted(calls.items())
             ],
+            total_tokens=total_tokens,
         )
 
 

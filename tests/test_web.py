@@ -14,6 +14,7 @@ from urllib.parse import urlencode
 import pytest
 
 from lorewriter import web
+from lorewriter.chat_history import ChatHistoryStore, ChatRecord
 from lorewriter.llm import ChatTurn, ToolCall
 
 
@@ -274,8 +275,10 @@ def test_lazy_chat_snapshot_readonly_tools_and_transactional_failure(tmp_path):
         before_turn = {name: (lore / name).read_bytes() for name in original}
         job = browser.ok("POST", f"/api/chats/{chat_id}/messages", {"message": "钟楼在哪里？", "load_mode": "lazy"})
         done = browser.poll(job["job_id"])
-        assert done["status"] == "completed", done
-        assert done["result"] == {"response": "钟楼在东边。"}
+        assert done["result"]["response"] == "钟楼在东边。"
+        assert done["result"]["summary_token_threshold"] == 32000
+        assert done["result"]["summary_keep_turns"] == 8
+        assert done["result"]["last_total_tokens"] is None
         assert sum(event["event"] == "round_start" for event in done["all_events"]) == 2
         assert any(event["event"] == "output_delta" for event in done["all_events"])
         failed = browser.ok("POST", f"/api/chats/{chat_id}/messages", {"message": "失败的请求", "load_mode": "lazy"})
@@ -462,11 +465,14 @@ def test_chat_history_survives_server_restart_and_restores_settings(tmp_path):
         return ChatTurn("欢迎回来。", [])
 
     ScriptedClient.script = final_answer
-    with running_server(tmp_path, resume="") as browser:
+    with running_server(tmp_path, resume="", summary_token_threshold=6000, summary_keep_turns=2) as browser:
         assert browser.ok("GET", "/api/config")["resume"] == ""
+        assert browser.ok("GET", "/api/config")["summary_token_threshold"] == 6000
+        assert browser.ok("GET", "/api/config")["summary_keep_turns"] == 2
         assert browser.ok("GET", "/api/chat-history")["sessions"] == []
         assert not (lore / "chat-history").exists()
         loaded = browser.ok("POST", "/api/chats")
+        assert loaded["summary_token_threshold"] == 6000 and loaded["summary_keep_turns"] == 2
         session_id = loaded["session_id"]
         assert loaded["messages"] == []
         assert not (lore / "chat-history").exists()
@@ -481,6 +487,8 @@ def test_chat_history_survives_server_restart_and_restores_settings(tmp_path):
     with running_server(tmp_path) as browser:
         restored = browser.ok("POST", "/api/chats", {"session_id": ""})
         assert restored["session_id"] == session_id
+        assert restored["summary_token_threshold"] == 6000 and restored["summary_keep_turns"] == 2
+        assert restored["last_total_tokens"] is None
         assert restored["mode"] == "cosplay" and restored["load_mode"] == "lazy"
         assert restored["character_id"] == "char-1" and restored["user_identity"] == "船客"
         assert restored["messages"] == [{"role": "user", "content": "回到雾港"}, {"role": "assistant", "content": "欢迎回来。"}]
@@ -563,3 +571,47 @@ def test_environment_defaults_and_blank_request_key_are_inherited(tmp_path, monk
         client = ScriptedClient.instances[0]
         assert client.api_key == KEY and client.model == "environment-model"
         assert client.base_url == "https://example.invalid/v1"
+
+
+def test_chat_summary_settings_validate_and_long_history_is_accepted(tmp_path):
+    lore = tmp_path / "lore"
+    sample_lore(lore)
+    history = ChatHistoryStore(lore / "chat-history")
+    messages = []
+    for index in range(101):
+        messages.extend([
+            {"role": "user", "content": f"问题 {index}"},
+            {"role": "assistant", "content": f"回答 {index}"},
+        ])
+    record = ChatRecord(messages=messages, summary_token_threshold=30000, summary_keep_turns=6)
+    history.save(record)
+
+    with running_server(tmp_path, summary_token_threshold=5000, summary_keep_turns=4) as browser:
+        config = browser.ok("GET", "/api/config")
+        assert config["summary_token_threshold"] == 5000
+        assert config["summary_keep_turns"] == 4
+        loaded = browser.ok("POST", "/api/chats", {"session_id": record.id})
+        assert loaded["summary_token_threshold"] == 30000
+        assert loaded["summary_keep_turns"] == 6
+        route = f"/api/chats/{loaded['chat_id']}/messages"
+        invalid_settings = (
+            {"summary_token_threshold": True},
+            {"summary_token_threshold": -1},
+            {"summary_token_threshold": 10_000_001},
+            {"summary_token_threshold": 1.5},
+            {"summary_keep_turns": False},
+            {"summary_keep_turns": -1},
+            {"summary_keep_turns": 1001},
+            {"summary_keep_turns": 2.5},
+        )
+        for invalid in invalid_settings:
+            assert browser.request("POST", route, {"message": "无效配置", **invalid})[0] == 400
+        client = ScriptedClient.instances[-1]
+        assert client.calls == []
+
+        job = browser.ok("POST", route, {"message": "继续长对话"})
+        done = browser.poll(job["job_id"])
+        assert done["status"] == "completed", done
+        assert sum(message["role"] == "user" for message in client.calls[0]) == 102
+        assert done["result"]["summary_token_threshold"] == 30000
+        assert done["result"]["summary_keep_turns"] == 6

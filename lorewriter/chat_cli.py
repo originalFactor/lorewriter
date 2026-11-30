@@ -10,6 +10,24 @@ from .chat_history import ChatHistoryStore
 from .llm import OpenAIChatClient
 
 
+def _bounded_integer(value: str, option: str, maximum: int) -> int:
+    try:
+        number = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"{option} must be an integer") from exc
+    if not 0 <= number <= maximum:
+        raise argparse.ArgumentTypeError(f"{option} must be between 0 and {maximum}")
+    return number
+
+
+def _summary_token_threshold(value: str) -> int:
+    return _bounded_integer(value, "--summary-token-threshold", 10_000_000)
+
+
+def _summary_keep_turns(value: str) -> int:
+    return _bounded_integer(value, "--summary-keep-turns", 1000)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="lorewriter-chat",
@@ -36,6 +54,20 @@ def build_parser() -> argparse.ArgumentParser:
         choices=("full", "lazy"),
         default=None,
         help="lore context loading: full or lazy (default: saved mode on resume, otherwise full)",
+    )
+    parser.add_argument(
+        "--summary-token-threshold",
+        type=_summary_token_threshold,
+        default=None,
+        metavar="TOKENS",
+        help="summarize context before the next reply when API total_tokens reaches this value; 0 disables (default: saved value on resume, otherwise 32000)",
+    )
+    parser.add_argument(
+        "--summary-keep-turns",
+        type=_summary_keep_turns,
+        default=None,
+        metavar="N",
+        help="keep the most recent N complete user turns in context (default: saved value on resume, otherwise 8)",
     )
     parser.add_argument(
         "--model",
@@ -95,6 +127,8 @@ def main(argv: list[str] | None = None) -> int:
         app = LoreChatApp(
             state, OpenAIChatClient(args.api_key, args.model, args.base_url),
             load_mode=load_mode, history_store=history_store, record=record,
+            summary_token_threshold=args.summary_token_threshold,
+            summary_keep_turns=args.summary_keep_turns,
         )
     except (OSError, ValueError) as exc:
         print(f"cannot resume chat: {exc}", file=sys.stderr)
