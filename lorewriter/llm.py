@@ -42,6 +42,10 @@ class OpenAIChatClient:
         self.client = AsyncOpenAI(**kwargs)
         self.model = model
 
+    async def close(self) -> None:
+        """Close the underlying async HTTP client."""
+        await self.client.close()
+
     async def complete(
         self,
         messages: list[dict[str, Any]],

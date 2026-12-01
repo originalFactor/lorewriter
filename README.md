@@ -33,6 +33,26 @@ poetry run lorewriter novel.txt --monitor jsonl > monitor.jsonl
 poetry run lorewriter novel.txt --monitor quiet
 ```
 
+### Python SDK
+
+LoreWriter 也可以作为 Python SDK 嵌入其他程序。整理接口是异步的，会复用 `output_dir/progress.json` 自动续跑；可传入自定义异步 `ChatClient`，因此不必依赖 OpenAI 客户端：
+
+```python
+from lorewriter import LoreWriter
+
+writer = LoreWriter("lore-output", api_key="your-key", model="gpt-4o-mini")
+state = await writer.process_file("novel.txt")
+print(len(state.worldbook), len(state.characters))
+
+# 聊天会将每个成功回合保存到 lore-output/chat-history/<session_id>.json
+chat = writer.open_chat()
+answer = await chat.reply("从雾港开始续写", mode="continuation", load_mode="lazy")
+print(chat.id, answer)
+await writer.close()
+```
+
+`process_novel(text)` 接受内存中的全文，`process_file(path)` 接受文件；`roleplay_character` 与 `rewrite` 不能同时设置。`open_chat(session_id)` 恢复已有会话，`writer.chat(...)` 可直接发送单个回合并返回 `ChatResult(response, session_id)`。`LoreWriter` 也接受实现 `complete(messages, tools, on_text)` 的异步自定义客户端，便于接入其他模型网关或测试。
+
 ### Web UI
 
 两个命令均可加 `--web`，启动后打开终端显示的本地地址（默认 `http://127.0.0.1:8765`）。无需 Node.js 或前端构建；不加 `--web` 时仍使用原有 TUI。
