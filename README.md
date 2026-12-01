@@ -186,3 +186,11 @@ poetry run lorewriter novel.txt \
 ```
 
 命令行整理没有用户交互循环：命令启动后自动处理所有章节；监控输出只是观察面板，不会暂停等待输入。Web UI 的整理任务同样自动顺序执行，可通过页面停止。
+
+## Messenger ACP 集成
+
+安装后可运行 `poetry run lorewriter-acp`，或直接用该环境的 Python 执行 `python -m lorewriter.acp`。这是 ACP v1 stdio 进程，不是 HTTP 服务；stdout 仅输出 JSON-RPC。使用 `OPENAI_API_KEY`、可选 `OPENAI_BASE_URL`、`LOREWRITER_MODEL` 配置模型。Messenger 的小说板块负责 ZIP/TXT 导入、阅读和资料保存，模型调用仍由外部 Lorewriter SDK 执行。
+
+每个项目下的 `.lorewriter-messenger/<session-id>/` 保留独立设定、SDK 聊天历史和 ACP 状态。支持 `initialize`、`session/new`、`session/load`、`session/prompt`、`session/cancel`；重载不重发模型请求。首次请求通过 `LOREWRITER_UPLOAD_V1` 分块传输（单块最多 48 KiB，索引必须按序且不重复），`LOREWRITER_COMMIT_V1` 才启动整理或聊天；完整初始化上限 64 MiB。单条 ACP 输入上限 192,000 字节，单次输出上限 1 MiB。导入的 progress 仅保留为资料，不能授权跳过 SDK 的章节检查。
+
+整理支持 continuation、fanfic 和 cosplay（必须选择 `isRoleplayable=true` 的角色）；聊天同样支持这些模式及 full/lazy 上下文、昵称、补充指令和导入的 SDK 历史。整理结果以 `lorewriter-output` 数据块输出，由 Messenger 的“保存设定”写回书架。失败和中断不自动重试；状态不明的会话保持阻断，需检查旧工作区并显式新建会话。文件锁避免两个进程同时操作同一会话，但不能替代操作系统对执行环境和同用户进程的隔离。
