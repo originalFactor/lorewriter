@@ -13,8 +13,19 @@
 
 ```bash
 poetry env use python
-poetry install
+poetry install --extras tui
 ```
+
+运行时按职责拆为 `core`、`tui`、`web`、`acp`：基础安装提供 SDK 和核心逻辑；`core` extra 额外安装 OpenAI 客户端。按需安装对应界面或协议适配器：
+
+```bash
+pip install "lorewriter[core]"
+pip install "lorewriter[tui]"
+pip install "lorewriter[web]"
+pip install "lorewriter[acp]"
+```
+
+提供自定义 `ChatClient` 时，只使用 SDK 无需安装 extra。
 
 Windows PowerShell 示例：
 
@@ -25,13 +36,6 @@ poetry run lorewriter .\novel.txt --output-dir .\lore-output --model gpt-4o-mini
 
 默认监控器使用 Textual TUI：同一章节的连续请求只显示新增上下文，不重复打印整段小说 prompt；面板显示章节进度、模型流式输出、工具调用和重试等待。按 `q` 或 `Esc` 退出，处理进度会自动保存。
 
-也可选用纯文本、JSONL 或关闭监控：
-
-```bash
-poetry run lorewriter novel.txt --monitor text
-poetry run lorewriter novel.txt --monitor jsonl > monitor.jsonl
-poetry run lorewriter novel.txt --monitor quiet
-```
 
 ### Python SDK
 
@@ -55,7 +59,7 @@ await writer.close()
 
 ### Web UI
 
-两个命令均可加 `--web`，启动后打开终端显示的本地地址（默认 `http://127.0.0.1:8765`）。无需 Node.js 或前端构建；不加 `--web` 时仍使用原有 TUI。
+安装 `lorewriter[web]` 使用浏览器界面。整理命令和聊天命令均支持 `--web`；服务地址会显示在终端中（默认 `http://127.0.0.1:8765`）。不加 `--web` 时，整理命令使用 TUI。
 
 ```bash
 # 在浏览器中上传 TXT、预览章节并启动整理
@@ -189,7 +193,7 @@ poetry run lorewriter novel.txt \
 
 ## Messenger ACP 集成
 
-安装后可运行 `poetry run lorewriter-acp`，或直接用该环境的 Python 执行 `python -m lorewriter.acp`。这是 ACP v1 stdio 进程，不是 HTTP 服务；stdout 仅输出 JSON-RPC。使用 `OPENAI_API_KEY`、可选 `OPENAI_BASE_URL`、`LOREWRITER_MODEL` 配置模型。Messenger 的小说板块负责 ZIP/TXT 导入、阅读和资料保存，模型调用仍由外部 Lorewriter SDK 执行。
+按需安装 `poetry install --extras tui`、`poetry install --extras web` 或 `poetry install --extras acp`；也可使用上方对应的 pip extras。运行 `poetry run lorewriter-acp`，或在该环境执行 `python -m lorewriter.acp`。这是 ACP v1 stdio 进程，不是 HTTP 服务；stdout 仅输出 JSON-RPC。模型通过 `OPENAI_API_KEY`、可选的 `OPENAI_BASE_URL` 和 `LOREWRITER_MODEL` 配置。Messenger 小说板块负责 ZIP/TXT 导入、阅读和资料保存，模型调用由外部 LoreWriter SDK 执行。
 
 每个项目下的 `.lorewriter-messenger/<session-id>/` 保留独立设定、SDK 聊天历史和 ACP 状态。支持 `initialize`、`session/new`、`session/load`、`session/prompt`、`session/cancel`；重载不重发模型请求。首次请求通过 `LOREWRITER_UPLOAD_V1` 分块传输（单块最多 48 KiB，索引必须按序且不重复），`LOREWRITER_COMMIT_V1` 才启动整理或聊天；完整初始化上限 64 MiB。单条 ACP 输入上限 192,000 字节，单次输出上限 1 MiB。导入的 progress 仅保留为资料，不能授权跳过 SDK 的章节检查。
 

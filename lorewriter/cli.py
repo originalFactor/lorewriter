@@ -8,7 +8,6 @@ from pathlib import Path
 
 from .harness import NovelHarness
 from .llm import OpenAIChatClient
-from .monitor import ConsoleMonitor, JsonlMonitor, NullMonitor
 from .progress import ProgressStore, file_sha256
 from .splitter import split_file
 from .state import StateStore
@@ -85,12 +84,6 @@ def build_parser() -> argparse.ArgumentParser:
         help="maximum exponential backoff delay in seconds",
     )
     parser.add_argument(
-        "--monitor",
-        choices=("tui", "text", "jsonl", "quiet"),
-        default="tui",
-        help="live monitoring interface (default: tui)",
-    )
-    parser.add_argument(
         "--dry-run",
         action="store_true",
         help="only print detected chapters; do not call the model",
@@ -164,19 +157,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"cannot load progress: {exc}", file=sys.stderr)
         return 2
 
-    if args.monitor == "tui":
-        from .tui import TuiMonitor
+    from .tui import TuiMonitor
 
-        async def run_in_tui() -> None:
-            await harness.run(chapters)
+    async def run_in_tui() -> None:
+        await harness.run(chapters)
 
-        monitor = TuiMonitor(run_in_tui, len(chapters), progress.completed_count)
-    else:
-        monitor = {
-            "text": ConsoleMonitor(),
-            "jsonl": JsonlMonitor(),
-            "quiet": NullMonitor(),
-        }[args.monitor]
+    monitor = TuiMonitor(run_in_tui, len(chapters), progress.completed_count)
 
     store = StateStore(args.output_dir)
     client = OpenAIChatClient(args.api_key, args.model, args.base_url)
@@ -195,10 +181,7 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     try:
-        if args.monitor == "tui":
-            asyncio.run(monitor.run_harness())
-        else:
-            asyncio.run(harness.run(chapters))
+        asyncio.run(monitor.run_harness())
     except KeyboardInterrupt:
         print("\ninterrupted; progress and completed state remain on disk", file=sys.stderr)
         return 130
@@ -206,6 +189,4 @@ def main(argv: list[str] | None = None) -> int:
         print(f"harness failed: {exc}", file=sys.stderr)
         return 1
 
-    if args.monitor == "text":
-        print(f"\nState and progress written to {args.output_dir}")
     return 0

@@ -391,27 +391,13 @@ def test_progress_rejects_switching_to_rewrite_mode(tmp_path) -> None:
         raise AssertionError("checkpoint should reject a different rewrite mode")
 
 
-def test_console_monitor_does_not_repeat_existing_session_context() -> None:
-    from io import StringIO
+def test_cli_rejects_removed_monitor_outputs() -> None:
+    import pytest
 
-    from lorewriter.monitor import ConsoleMonitor
-
-    output = StringIO()
-    monitor = ConsoleMonitor(output)
-    messages = [
-        {"role": "system", "content": "system instructions"},
-        {"role": "user", "content": "chapter body"},
-    ]
-    monitor.on_input(1, 1, messages)
-    messages.extend([
-        {"role": "assistant", "content": "new facts"},
-        {"role": "tool", "tool_call_id": "call-1", "content": "saved"},
-    ])
-    monitor.on_input(1, 2, messages)
-
-    rendered = output.getvalue()
-    assert rendered.count("chapter body") == 1
-    assert "new context only" in rendered
+    parser = build_parser()
+    for output in ("text", "jsonl", "quiet"):
+        with pytest.raises(SystemExit):
+            parser.parse_args(["novel.txt", "--monitor", output])
 
 def test_tui_resume_does_not_repeat_saved_context() -> None:
     from lorewriter.tui import TuiMonitor

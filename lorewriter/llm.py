@@ -4,7 +4,10 @@ import json
 from dataclasses import dataclass
 from typing import Any, Callable, Protocol
 
-from openai import AsyncOpenAI
+try:
+    from openai import AsyncOpenAI
+except ModuleNotFoundError:
+    AsyncOpenAI = None
 
 from .monitor import Monitor
 
@@ -36,6 +39,11 @@ class OpenAIChatClient:
     """OpenAI Chat Completions client, compatible with OpenAI-style gateways."""
 
     def __init__(self, api_key: str, model: str, base_url: str | None = None) -> None:
+        if AsyncOpenAI is None:
+            raise RuntimeError(
+'OpenAI support is optional; install "lorewriter[core]", '
+'"lorewriter[tui]", "lorewriter[web]", or "lorewriter[acp]" to enable it.'
+            )
         kwargs: dict[str, Any] = {"api_key": api_key, "max_retries": 0}
         if base_url:
             kwargs["base_url"] = base_url
